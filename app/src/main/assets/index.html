@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>DN8245V Control</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; padding: 16px 16px 96px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .title { font-size: 20px; font-weight: 700; }
+    .sub { font-size: 12px; color: #94a3b8; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+    label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 6px; margin-top: 10px; }
+    input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 14px; }
+    button { width: 100%; padding: 13px; border-radius: 12px; border: 0; background: #0d9488; color: #fff; font-size: 15px; font-weight: 600; margin-top: 12px; cursor: pointer; }
+    button.danger { background: #be123c; }
+    button.secondary { background: #334155; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #334155; gap: 10px; }
+    .row:last-child { border-bottom: 0; }
+    .small { font-size: 12px; color: #94a3b8; font-family: monospace; direction: ltr; text-align: right; }
+    .status { font-size: 13px; color: #5eead4; margin-top: 8px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .metric { background: #0f172a; border-radius: 12px; padding: 12px; }
+    .metric-val { font-size: 20px; font-weight: 700; margin-top: 4px; font-family: monospace; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="title">DN8245V Control</div>
+      <div class="sub">اتصال محلي مباشر مع راوتر هواوي</div>
+    </div>
+    <button class="secondary" style="width:auto;padding:8px 14px;margin:0" onclick="refreshAll()">تحديث</button>
+  </div>
+
+  <div class="card" id="loginCard">
+    <div style="font-weight:700;margin-bottom:4px">تسجيل الدخول المحلي للراوتر</div>
+    <div class="sub">تُرسل البيانات مباشرة إلى الراوتر فقط بدون أي خوادم خارجية</div>
+    <label>عنوان الراوتر (Gateway IP)</label>
+    <input id="ip" value="192.168.1.1" />
+    <label>اسم المستخدم</label>
+    <input id="user" value="admin" />
+    <label>كلمة المرور (المكتوبة خلف الراوتر)</label>
+    <input id="pass" type="password" placeholder="أدخل كلمة مرور الراوتر" />
+    <button onclick="loginRouter()">اتصال بالراوتر الآن</button>
+    <div class="status" id="msg"></div>
+  </div>
+
+  <div id="dashboard" style="display:none">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:10px">ملخص حالة الراوتر والخط</div>
+      <div class="grid" id="metricsGrid"></div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px">الأجهزة المتصلة</div>
+      <div id="devicesList" class="sub">جارٍ القراءة...</div>
+    </div>
+    <div class="card">
+      <button class="danger" onclick="rebootRouter()">إعادة تشغيل الراوتر</button>
+      <button class="secondary" onclick="document.getElementById('loginCard').style.display='block'">تعديل بيانات الدخول</button>
+    </div>
+  </div>
+
+  <script>
+    function setMsg(text) {
+      document.getElementById('msg').innerText = text;
+    }
+    function loginRouter() {
+      const ip = document.getElementById('ip').value.trim();
+      const user = document.getElementById('user').value.trim();
+      const pass = document.getElementById('pass').value;
+      if (!window.AndroidRouterBridge) {
+        setMsg('هذا الوضع مخصص لتطبيق الأندرويد APK فقط.');
+        return;
+      }
+      setMsg('جارٍ الاتصال بـ ' + ip + ' ...');
+      window.AndroidRouterBridge.login(ip, user, pass);
+    }
+    window.onLoginResult = function(ok, message) {
+      setMsg(message);
+      if (ok) {
+        document.getElementById('loginCard').style.display = 'none';
+        document.getElementById('dashboard').style.display = 'block';
+        refreshAll();
+      }
+    };
+    function refreshAll() {
+      if (!window.AndroidRouterBridge) return;
+      window.AndroidRouterBridge.fetchOverview();
+    }
+    window.onOverviewResult = function(jsonStr) {
+      try {
+        const data = JSON.parse(jsonStr);
+        const grid = document.getElementById('metricsGrid');
+        grid.innerHTML =
+          '<div class="metric"><div class="sub">الموديل</div><div class="metric-val" style="font-size:14px">' + (data.model || 'DN8245V') + '</div></div>' +
+          '<div class="metric"><div class="sub">المدة المتصلة</div><div class="metric-val">' + (data.uptime || '--') + '</div></div>' +
+          '<div class="metric"><div class="sub">الأجهزة النشطة</div><div class="metric-val">' + (data.devices ? data.devices.length : 0) + '</div></div>' +
+          '<div class="metric"><div class="sub">حالة الخط</div><div class="metric-val" style="font-size:14px">' + (data.lineStatus || 'متصل') + '</div></div>';
+        const list = document.getElementById('devicesList');
+        if (!data.devices || !data.devices.length) {
+          list.innerHTML = '<div class="sub" style="padding:8px 0">لم يتم العثور على أجهزة</div>';
+          return;
+        }
+        list.innerHTML = data.devices.map(function(d) {
+          const mac = d.mac || '';
+          const btnText = d.blocked ? 'فك الحظر' : 'حظر';
+          const btnClass = d.blocked ? 'secondary' : 'danger';
+          return '<div class="row"><div><div style="font-weight:600">' + (d.name || 'جهاز غير معروف') +
+            '</div><div class="small">' + (d.ip || '') + ' · ' + mac + '</div></div>' +
+            '<button class="' + btnClass + '" style="width:auto;padding:8px 12px;margin:0;font-size:12px" onclick="toggleBlock(\'' + mac + '\', ' + (!d.blocked) + ')">' +
+            btnText + '</button></div>';
+        }).join('');
+      } catch (e) {
+        setMsg('خطأ في قراءة بيانات الراوتر');
+      }
+    };
+    function toggleBlock(mac, shouldBlock) {
+      if (!window.AndroidRouterBridge || !mac) return;
+      window.AndroidRouterBridge.setMacBlocked(mac, shouldBlock);
+    }
+    function rebootRouter() {
+      if (!window.AndroidRouterBridge) return;
+      if (confirm('هل تريد إعادة تشغيل راوتر DN8245V الآن؟')) {
+        window.AndroidRouterBridge.reboot();
+      }
+    }
+  </script>
+</body>
+</html>
